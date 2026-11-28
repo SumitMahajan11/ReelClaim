@@ -110,7 +110,61 @@ uvicorn app.main:app --reload --port 8000
 
 ---
 
-## 🧪 Running Verification Tests
+### 3. `POST /ingest-youtube` (Phase 2 Auto-Ingest)
+
+Extracts video metadata (title, description, channel name, ISO publish timestamp, view count) via **YouTube Data API v3** (`videos.list`), alongside hardened audio transcripts.
+
+#### Request Body
+```json
+{
+  "video_url": "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+  "youtube_api_key": "optional_override_key"
+}
+```
+
+#### Response Body
+```json
+{
+  "video_id": "dQw4w9WgXcQ",
+  "video_url": "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+  "title": "Rick Astley - Never Gonna Give You Up (Official Video)",
+  "description": "The official video for Never Gonna Give You Up...",
+  "channel_title": "Rick Astley",
+  "published_at": "2009-10-25T06:57:33Z",
+  "view_count": 1500000000,
+  "thumbnail_url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+  "transcript": "We're no strangers to love...",
+  "transcript_status": "available",
+  "combined_text": "Video Title: ...\n\nChannel: ...\n\nAudio Transcript:\n...",
+  "detected_site": "https://linktr.ee/rickastleynever",
+  "status": "success",
+  "error_message": null
+}
+```
+
+---
+
+### 4. `POST /audit-reel` (Full Multi-Source Audit Pipeline)
+
+Supports direct YouTube Shorts and Video URLs as first-class inputs alongside manual caption text. Auto-ingests metadata + transcript and pipes directly into claim extraction.
+
+#### Request Body
+```json
+{
+  "video_url": "https://www.youtube.com/shorts/3f5G8kL9XYZ"
+}
+```
+
+---
+
+## 🔑 YouTube Data API v3 Quota Economics
+
+- **Environment Variable**: `YOUTUBE_API_KEY`
+- **Free Quota**: 10,000 units per day.
+- **Cost**: `videos.list` (`part=snippet,statistics`) costs 1 unit per lookup = **10,000 audits/day free**.
+- **Quota Exceeded Error**: Returns HTTP `429 Too Many Requests` with reset guidance.
+- **Invalid ID Error**: Returns HTTP `400 Bad Request` or `404 Not Found` (no generic 500s).
+- **Graceful Transcript Degradation**: Videos with disabled or missing transcripts degrade gracefully (`transcript_status: no_transcript` / `disabled`), extracting claims from video title and description without crashing.
 
 Run the full suite of live crawler and extraction tests:
 

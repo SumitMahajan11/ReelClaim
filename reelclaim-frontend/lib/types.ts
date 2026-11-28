@@ -78,8 +78,11 @@ export interface YouTubeMetadata {
   title?: string;
   description?: string;
   channel_title?: string;
+  published_at?: string | null;
+  view_count?: number | null;
   thumbnail_url?: string | null;
   transcript?: string;
+  transcript_status?: string;
   detected_site?: string | null;
 }
 

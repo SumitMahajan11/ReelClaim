@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Loader2, AlertCircle, Link as LinkIcon, FileText, Info, Key, Video } from 'lucide-react';
+import { Search, Loader2, AlertCircle, Link as LinkIcon, FileText, Info, Key, Video, Clock } from 'lucide-react';
 import { ProgressStep } from '@/lib/types';
 
 const YoutubeIcon: React.FC<{ className?: string }> = ({ className = "w-4 h-4" }) => (
@@ -483,10 +483,40 @@ export const AuditForm: React.FC<AuditFormProps> = ({ onSubmit, isLoading, curre
         </div>
 
         {/* Validation or Error Message */}
-        {(validationError || error) && (
-          <div className="flex items-center gap-2.5 p-3.5 rounded-xl bg-rose-950/40 border border-rose-900/60 text-rose-300 text-sm">
+        {validationError && (
+          <div className="flex items-center gap-2.5 p-3.5 rounded-xl bg-rose-950/40 border border-rose-900/60 text-rose-300 text-xs">
             <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0" />
-            <span>{validationError || error}</span>
+            <span>{validationError}</span>
+          </div>
+        )}
+
+        {error && (
+          <div
+            className={`p-3.5 rounded-xl border text-xs space-y-1.5 ${
+              error.toLowerCase().includes('rate limit') || error.includes('429')
+                ? 'bg-amber-950/30 border-amber-800/60 text-amber-200'
+                : 'bg-rose-950/40 border-rose-900/60 text-rose-300'
+            }`}
+          >
+            <div className="flex items-center gap-2 font-bold uppercase tracking-wider font-mono text-[11px]">
+              {error.toLowerCase().includes('rate limit') || error.includes('429') ? (
+                <>
+                  <Clock className="w-4 h-4 text-amber-400 flex-shrink-0" />
+                  <span>Rate Limit Exceeded (HTTP 429)</span>
+                </>
+              ) : (
+                <>
+                  <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0" />
+                  <span>Audit Request Error</span>
+                </>
+              )}
+            </div>
+            <p className="leading-relaxed">{error}</p>
+            {(error.toLowerCase().includes('rate limit') || error.includes('429')) && !apiKey && (
+              <p className="text-[11px] pt-1 opacity-90 border-t border-amber-800/40">
+                <strong>Workaround:</strong> Expand &ldquo;Custom API Keys&rdquo; above and provide your personal Google Gemini API key (BYOK) to audit immediately without server-side rate limits.
+              </p>
+            )}
           </div>
         )}
 

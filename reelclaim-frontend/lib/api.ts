@@ -3,6 +3,20 @@ import { FullAuditRequest, FullAuditResponse, ProgressStep } from './types';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://reelclaim-api.onrender.com';
 
+function getOrCreateUserId(): string {
+  if (typeof window === 'undefined') return 'server_session';
+  try {
+    let uid = localStorage.getItem('reelclaim_user_id');
+    if (!uid) {
+      uid = 'usr_' + Math.random().toString(36).substring(2, 12) + Date.now().toString(36);
+      localStorage.setItem('reelclaim_user_id', uid);
+    }
+    return uid;
+  } catch {
+    return 'browser_user';
+  }
+}
+
 const RETRY_DELAYS_MS = [3000, 5000, 8000, 10000]; // 3s, 5s, 8s, 10s (cumulative ~26s window)
 
 export async function auditReel(
@@ -30,19 +44,25 @@ export async function auditReel(
     };
   }
 
-
   const executeRequest = async (): Promise<FullAuditResponse> => {
+    const userId = getOrCreateUserId();
     const response = await fetch(`${API_BASE_URL}/audit-reel`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'X-User-ID': userId,
       },
       body: JSON.stringify(payload),
     });
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.detail || `Server returned error status ${response.status}`);
+      const retryAfter = response.headers.get('Retry-After');
+      let msg = errorData.detail || `Server returned error status ${response.status}`;
+      if (response.status === 429 && retryAfter && !msg.includes('seconds')) {
+        msg += ` (Retry after ${retryAfter} seconds)`;
+      }
+      throw new Error(msg);
     }
 
     return await response.json();

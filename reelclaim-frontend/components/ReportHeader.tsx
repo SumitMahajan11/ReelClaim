@@ -144,12 +144,18 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({
             >
               {youtubeMetadata.title || youtubeMetadata.video_url}
             </a>
-            {youtubeMetadata.channel_title && (
-              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                Channel: <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>{youtubeMetadata.channel_title}</span>
-              </p>
-            )}
-            {youtubeMetadata.transcript && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              {youtubeMetadata.channel_title && (
+                <span>Channel: <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>{youtubeMetadata.channel_title}</span></span>
+              )}
+              {youtubeMetadata.published_at && (
+                <span>Published: <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>{new Date(youtubeMetadata.published_at).toLocaleDateString()}</span></span>
+              )}
+              {youtubeMetadata.view_count !== undefined && youtubeMetadata.view_count !== null && (
+                <span>Views: <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>{Number(youtubeMetadata.view_count).toLocaleString()}</span></span>
+              )}
+            </div>
+            {youtubeMetadata.transcript ? (
               <details className="pt-1 text-[11px]">
                 <summary className="cursor-pointer font-medium hover:opacity-80 transition-opacity flex items-center gap-1" style={{ color: 'var(--text-accent)' }}>
                   <FileText className="w-3 h-3" />
@@ -159,6 +165,12 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({
                   {youtubeMetadata.transcript}
                 </p>
               </details>
+            ) : (
+              <p className="text-[11px] italic pt-0.5" style={{ color: 'var(--text-muted)' }}>
+                {youtubeMetadata.transcript_status === 'disabled'
+                  ? 'Audio captions/transcripts disabled by creator'
+                  : 'No audio transcript or captions available for this video'}
+              </p>
             )}
           </div>
         </div>
@@ -243,18 +255,26 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({
         <button
           type="button"
           onClick={() => setShowConsensusWhy(!showConsensusWhy)}
-          className="w-full flex items-center justify-between p-2.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer hover:opacity-90"
+          className="w-full flex items-center justify-between gap-2 p-2.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer hover:opacity-90 text-left"
           style={{
             backgroundColor: 'var(--bg-elevated)',
             borderColor: 'var(--border-subtle)',
             color: 'var(--text-primary)',
           }}
         >
-          <div className="flex items-center gap-2">
-            <Scale className="w-3.5 h-3.5" style={{ color: ruleInfo.accent }} />
-            <span>Why this confidence tier? Source consensus matrix ({totalContributingSources || 4} sources evaluated)</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <Scale className="w-3.5 h-3.5 flex-shrink-0" style={{ color: ruleInfo.accent }} />
+            <span className="truncate sm:whitespace-normal">
+              Why this confidence tier?{' '}
+              <span className="font-normal opacity-80 hidden sm:inline">
+                — Source consensus matrix ({totalContributingSources || 4} evaluated)
+              </span>
+              <span className="font-normal opacity-80 sm:hidden">
+                ({totalContributingSources || 4} sources)
+              </span>
+            </span>
           </div>
-          {showConsensusWhy ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          {showConsensusWhy ? <ChevronUp className="w-4 h-4 flex-shrink-0" /> : <ChevronDown className="w-4 h-4 flex-shrink-0" />}
         </button>
 
         {showConsensusWhy && (

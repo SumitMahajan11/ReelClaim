@@ -177,8 +177,11 @@ class YouTubeMetadata(BaseModel):
     title: Optional[str] = Field("", description="Video title")
     description: Optional[str] = Field("", description="Video description")
     channel_title: Optional[str] = Field("", description="Channel or creator name")
+    published_at: Optional[str] = Field(None, description="ISO publish timestamp from YouTube Data API")
+    view_count: Optional[int] = Field(None, description="Total video view count from YouTube Data API")
     thumbnail_url: Optional[str] = Field(None, description="Video thumbnail image URL")
     transcript: Optional[str] = Field("", description="Extracted audio transcript / captions text")
+    transcript_status: Optional[str] = Field("available", description="Status of transcript retrieval: available, no_transcript, disabled, unavailable")
     detected_site: Optional[str] = Field(None, description="Automatically detected promoted website URL")
 
 class YouTubeIngestRequest(BaseModel):
@@ -191,8 +194,11 @@ class YouTubeIngestResponse(BaseModel):
     title: str = ""
     description: str = ""
     channel_title: str = ""
+    published_at: Optional[str] = None
+    view_count: Optional[int] = None
     thumbnail_url: Optional[str] = None
     transcript: str = ""
+    transcript_status: str = "available"
     combined_text: str = ""
     detected_site: Optional[str] = None
     status: str = "success"

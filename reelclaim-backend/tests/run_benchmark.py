@@ -35,12 +35,16 @@ def run_benchmark():
     results = []
     correct_count = 0
 
-    # Metrics accumulators per category
+    # Metrics accumulators per verdict class
     tp = {v: 0 for v in VERDICTS}
     fp = {v: 0 for v in VERDICTS}
     fn = {v: 0 for v in VERDICTS}
     gt_count = {v: 0 for v in VERDICTS}
     pred_count = {v: 0 for v in VERDICTS}
+
+    # Metrics accumulators per claim category
+    claim_cat_total: Dict[str, int] = {}
+    claim_cat_correct: Dict[str, int] = {}
 
     for idx, case in enumerate(cases, 1):
         case_id = case["id"]
@@ -49,6 +53,9 @@ def run_benchmark():
 
         claim = Claim(**case["claim"])
         site_facts = [SiteFact(**f) for f in case["site_facts"]]
+        
+        cat = claim.category
+        claim_cat_total[cat] = claim_cat_total.get(cat, 0) + 1
 
         # Run Phase 3 verification with automatic 429 rate-limit backoff retry
         verdict_obj = None
@@ -68,6 +75,7 @@ def run_benchmark():
         if is_correct:
             correct_count += 1
             tp[expected] += 1
+            claim_cat_correct[cat] = claim_cat_correct.get(cat, 0) + 1
         else:
             fp[predicted] = fp.get(predicted, 0) + 1
             fn[expected] += 1
@@ -75,6 +83,7 @@ def run_benchmark():
         results.append({
             "id": case_id,
             "claim_text": claim.text,
+            "category": cat,
             "expected": expected,
             "predicted": predicted,
             "is_correct": is_correct,
@@ -83,7 +92,7 @@ def run_benchmark():
         })
 
         status_symbol = "PASS" if is_correct else "FAIL"
-        print(f"[{idx:02d}/{total_cases}] {case_id} | Expected: {expected:12s} | Pred: {predicted:12s} | [{status_symbol}]")
+        print(f"[{idx:02d}/{total_cases}] {case_id} ({cat}) | Expected: {expected:12s} | Pred: {predicted:12s} | [{status_symbol}]")
 
         # Pacing: 4 seconds pause per request to stay under Gemini free tier limit (15 RPM)
         time.sleep(4.1)
@@ -95,7 +104,8 @@ def run_benchmark():
     print(f" BENCHMARK RESULTS SUMMARY (Time: {elapsed_time:.1f}s)")
     print(f"==========================================================================\n")
 
-    print(f"{'Category':<15} | {'GT Count':<8} | {'Pred Count':<10} | {'TP':<4} | {'FP':<4} | {'FN':<4} | {'Precision':<10} | {'Recall':<10} | {'F1-Score':<10}")
+    print(f"--- 1. VERDICT CLASS BREAKDOWN ---")
+    print(f"{'Verdict Class':<15} | {'GT Count':<8} | {'Pred Count':<10} | {'TP':<4} | {'FP':<4} | {'FN':<4} | {'Precision':<10} | {'Recall':<10} | {'F1-Score':<10}")
     print("-" * 95)
 
     category_metrics = {}
@@ -128,11 +138,37 @@ def run_benchmark():
     print("-" * 95)
     print(f"{'OVERALL':<15} | {total_cases:<8} | {total_cases:<10} | {correct_count:<4} | {total_cases - correct_count:<4} | {total_cases - correct_count:<4} | {overall_accuracy:8.2f}% | {overall_accuracy:8.2f}% | {macro_f1:8.2f}% (Macro)")
 
+    print(f"\n--- 2. CLAIM CATEGORY BREAKDOWN ---")
+    print(f"{'Claim Category':<15} | {'Cases':<8} | {'Correct':<8} | {'Accuracy':<10}")
+    print("-" * 48)
+    claim_cat_summary = {}
+    for cat in sorted(claim_cat_total.keys()):
+        tot = claim_cat_total[cat]
+        cor = claim_cat_correct.get(cat, 0)
+        acc = (cor / tot) * 100.0 if tot > 0 else 0.0
+        claim_cat_summary[cat] = {"total": tot, "correct": cor, "accuracy": acc}
+        print(f"{cat:<15} | {tot:<8} | {cor:<8} | {acc:8.2f}%")
+    print("-" * 48)
+
     print(f"\n==========================================================================")
     print(f" OVERALL ACCURACY: {overall_accuracy:.2f}% ({correct_count}/{total_cases})")
     print(f" MACRO F1 SCORE  : {macro_f1:.2f}%")
     print(f" TARGET THRESHOLD: {ACCURACY_THRESHOLD:.2f}%")
     print(f"==========================================================================\n")
+
+    # Export benchmark report to json
+    report = {
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "total_cases": total_cases,
+        "correct_count": correct_count,
+        "overall_accuracy": overall_accuracy,
+        "macro_f1": macro_f1,
+        "verdict_metrics": category_metrics,
+        "claim_category_metrics": claim_cat_summary,
+        "results": results
+    }
+    with open(Path(__file__).parent / "benchmark_results_latest.json", "w", encoding="utf-8") as rf:
+        json.dump(report, rf, indent=2)
 
     # Print failures list if any exist
     failures = [r for r in results if not r["is_correct"]]

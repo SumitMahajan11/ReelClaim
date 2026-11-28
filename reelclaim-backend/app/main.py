@@ -4,7 +4,7 @@ from typing import Optional
 from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Depends, Header
+from fastapi import FastAPI, HTTPException, Depends, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from app.models import (
@@ -34,7 +34,7 @@ from app.db import (
     get_audit_record_by_id,
     save_audit_feedback
 )
-from app.auth import verify_api_key, register_new_api_key
+from app.auth import verify_api_key, register_new_api_key, check_user_rate_limit
 
 
 # Initialize DB on module import (degrades to persistence disabled if DATABASE_URL unset)
@@ -172,38 +172,67 @@ def check_claims_endpoint(request: CheckRequest, auth: Optional[dict] = Depends(
 @app.post("/ingest-youtube", response_model=YouTubeIngestResponse)
 def ingest_youtube_endpoint(request: YouTubeIngestRequest, auth: Optional[dict] = Depends(verify_api_key)):
     """
-    Direct endpoint to extract metadata (title, description, channel) and audio transcript
-    from a public YouTube Shorts or Video URL.
+    Direct endpoint to extract metadata (title, description, channel, publish date, view count)
+    and audio transcript from a public YouTube Shorts or Video URL via YouTube Data API v3.
     """
     try:
         result = ingest_youtube_short(request.video_url, api_key=request.youtube_api_key)
+        if result.status == "quota_exceeded":
+            raise HTTPException(status_code=429, detail=result.error_message)
+        if result.status == "error":
+            err_msg = result.error_message or "Invalid or unextractable YouTube video URL"
+            if "not found" in err_msg.lower():
+                raise HTTPException(status_code=404, detail=err_msg)
+            raise HTTPException(status_code=400, detail=err_msg)
         return YouTubeIngestResponse(
             video_id=result.video_id,
             video_url=result.video_url,
             title=result.title,
             description=result.description,
             channel_title=result.channel_title,
+            published_at=result.published_at,
+            view_count=result.view_count,
             thumbnail_url=result.thumbnail_url,
             transcript=result.transcript,
+            transcript_status=result.transcript_status,
             combined_text=result.combined_text,
             detected_site=result.detected_site,
             status=result.status,
             error_message=result.error_message
         )
+    except HTTPException:
+        raise
     except Exception as e:
         handle_api_exception(e, "YouTube ingest error")
 
 @app.post("/audit-reel", response_model=FullAuditResponse)
-def audit_reel_endpoint(request: FullAuditRequest, auth: Optional[dict] = Depends(verify_api_key)):
+def audit_reel_endpoint(
+    request: FullAuditRequest,
+    req: Request,
+    auth: Optional[dict] = Depends(verify_api_key),
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    x_submitter_token: Optional[str] = Header(None, alias="X-Submitter-Token")
+):
     """
     End-to-End Multi-Source Evidence Pipeline:
-    1. Ingests video metadata and audio transcript if a YouTube URL is provided (or auto-detected)
-    2. Extracts claims from social caption / YouTube transcript corpus (Phase 1)
-    3. Gathers multi-source evidence (SiteCrawl, Whois, Wayback, CrossReference)
-    4. Cross-checks claims against multi-source evidence to calculate confidence tier and 'why'
-    5. Persists audit result and facts per source to database if DATABASE_URL is configured.
+    1. Enforces per-user rate limiting if client hits endpoint directly without BYOK.
+    2. Ingests video metadata and audio transcript if a YouTube URL is provided (or auto-detected)
+    3. Extracts claims from social caption / YouTube transcript corpus (Phase 1)
+    4. Gathers multi-source evidence (SiteCrawl, Whois, Wayback, CrossReference)
+    5. Cross-checks claims against multi-source evidence to calculate confidence tier and 'why'
+    6. Persists audit result and facts per source to database if DATABASE_URL is configured.
     """
     api_key = validate_and_get_api_key(request.gemini_api_key)
+
+    # Per-user rate limiting layer: Enforce limit when hitting endpoint without BYOK key
+    if not api_key:
+        user_identifier = (
+            (x_user_id and x_user_id.strip())
+            or (x_submitter_token and x_submitter_token.strip())
+            or (req.client.host if req.client else "default_user")
+        )
+        check_user_rate_limit(user_identifier)
+
     try:
         caption_text = request.caption or ""
         video_url = request.video_url or ""
@@ -218,21 +247,31 @@ def audit_reel_endpoint(request: FullAuditRequest, auth: Optional[dict] = Depend
         # Step 0: Ingest YouTube metadata and transcript if video_url is present
         if video_url and is_youtube_url(video_url):
             ingest_res = ingest_youtube_short(video_url, api_key=request.youtube_api_key)
-            if ingest_res.status != "error":
-                youtube_meta = YouTubeMetadata(
-                    video_id=ingest_res.video_id,
-                    video_url=ingest_res.video_url,
-                    title=ingest_res.title,
-                    description=ingest_res.description,
-                    channel_title=ingest_res.channel_title,
-                    thumbnail_url=ingest_res.thumbnail_url,
-                    transcript=ingest_res.transcript,
-                    detected_site=ingest_res.detected_site
-                )
-                if not caption_text.strip():
-                    caption_text = ingest_res.combined_text
-                if not override_url and ingest_res.detected_site:
-                    override_url = ingest_res.detected_site
+            if ingest_res.status == "quota_exceeded":
+                raise HTTPException(status_code=429, detail=ingest_res.error_message)
+            if ingest_res.status == "error":
+                err_msg = ingest_res.error_message or "Failed to ingest YouTube video."
+                if "not found" in err_msg.lower():
+                    raise HTTPException(status_code=404, detail=err_msg)
+                raise HTTPException(status_code=400, detail=err_msg)
+
+            youtube_meta = YouTubeMetadata(
+                video_id=ingest_res.video_id,
+                video_url=ingest_res.video_url,
+                title=ingest_res.title,
+                description=ingest_res.description,
+                channel_title=ingest_res.channel_title,
+                published_at=ingest_res.published_at,
+                view_count=ingest_res.view_count,
+                thumbnail_url=ingest_res.thumbnail_url,
+                transcript=ingest_res.transcript,
+                transcript_status=ingest_res.transcript_status,
+                detected_site=ingest_res.detected_site
+            )
+            if not caption_text.strip():
+                caption_text = ingest_res.combined_text
+            if not override_url and ingest_res.detected_site:
+                override_url = ingest_res.detected_site
 
         if not caption_text.strip():
             raise HTTPException(

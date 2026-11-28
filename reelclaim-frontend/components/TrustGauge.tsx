@@ -6,7 +6,6 @@ import { ShieldCheck, CheckCircle2, AlertOctagon, HelpCircle, AlertTriangle } fr
 
 interface TrustGaugeProps {
   tier?: ConfidenceTier | null;
-  score?: number | null; // Optional fallback compatibility
   status?: string | null;
   className?: string;
 }

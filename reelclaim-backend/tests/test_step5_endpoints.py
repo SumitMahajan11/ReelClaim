@@ -9,6 +9,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from app.main import app
 from app.models import Claim, SiteFact, CheckRequest
 
+client = TestClient(app)
+
 from unittest.mock import patch
 from app.models import ExtractionResponse
 

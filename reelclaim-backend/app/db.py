@@ -153,6 +153,8 @@ def save_audit_record(
         if verdicts:
             verdicts_data = to_jsonable(verdicts)
 
+    check_result_data = to_jsonable(check_result) if check_result else None
+
     # Always cache in in-memory store
     _in_memory_audits[audit_id] = {
         "id": audit_id,
@@ -166,7 +168,9 @@ def save_audit_record(
         "coverage_status": coverage_status,
         "summary_label": summary_label,
         "verdicts": verdicts_data or [],
+        "check_result": check_result_data,
         "facts": facts_data or [],
+        "facts_gathered": facts_data or [],
         "status": "completed",
         "submitter_token": submitter_token,
         "feedback": []
@@ -208,12 +212,36 @@ def save_audit_record(
 def get_audit_record_by_id(audit_id: str) -> Optional[Dict[str, Any]]:
     """
     Fetches an audit record by ID from DB or in-memory fallback store.
+    Ensures check_result object is populated for UI rendering.
     """
     session = get_db_session()
     if session:
         try:
             record = session.query(AuditRecord).filter(AuditRecord.id == audit_id).first()
             if record:
+                verdicts = record.verdicts or []
+                confirmed_count = sum(1 for v in verdicts if (v.get("verdict") if isinstance(v, dict) else getattr(v, "verdict", None)) == "confirmed")
+                partial_count = sum(1 for v in verdicts if (v.get("verdict") if isinstance(v, dict) else getattr(v, "verdict", None)) == "partial")
+                contradicted_count = sum(1 for v in verdicts if (v.get("verdict") if isinstance(v, dict) else getattr(v, "verdict", None)) == "contradicted")
+                not_found_count = sum(1 for v in verdicts if (v.get("verdict") if isinstance(v, dict) else getattr(v, "verdict", None)) == "not_found")
+                
+                check_result = None
+                if record.confidence_tier or verdicts:
+                    check_result = {
+                        "confidence_tier": record.confidence_tier,
+                        "coverage_status": record.coverage_status or "verified",
+                        "summary_label": record.summary_label or "",
+                        "score_breakdown": {
+                            "confirmed_count": confirmed_count,
+                            "partial_count": partial_count,
+                            "contradicted_count": contradicted_count,
+                            "not_found_count": not_found_count,
+                            "addressed_claims": confirmed_count + partial_count + contradicted_count,
+                            "total_claims": len(verdicts)
+                        },
+                        "verdicts": verdicts
+                    }
+
                 data = {
                     "id": record.id,
                     "created_at": record.created_at.isoformat() if record.created_at else None,
@@ -225,8 +253,10 @@ def get_audit_record_by_id(audit_id: str) -> Optional[Dict[str, Any]]:
                     "confidence_tier": record.confidence_tier,
                     "coverage_status": record.coverage_status,
                     "summary_label": record.summary_label,
-                    "verdicts": record.verdicts or [],
+                    "verdicts": verdicts,
+                    "check_result": check_result,
                     "facts": record.facts or [],
+                    "facts_gathered": record.facts or [],
                     "status": record.status,
                     "submitter_token": record.submitter_token,
                     "feedback": record.feedback or []

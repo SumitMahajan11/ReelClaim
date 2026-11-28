@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { ClaimVerdict, FeedbackRequest } from '@/lib/types';
 import { submitAuditFeedback } from '@/lib/api';
-import { ExternalLink, ChevronDown, ChevronUp, Flag, Check, AlertCircle } from 'lucide-react';
+import { ExternalLink, ChevronDown, ChevronUp, Flag, Check, AlertCircle, Scale, Globe, Search, Archive, Fingerprint, ShieldCheck } from 'lucide-react';
 
 interface VerdictCardProps {
   verdictItem: ClaimVerdict;
@@ -86,6 +86,102 @@ export const VerdictCard: React.FC<VerdictCardProps> = ({
     }
   };
 
+  // Surface Phase 1 weighted-combining source logic without numeric scores
+  const getSourceWeightDetails = () => {
+    switch (verdictItem.evidence_source) {
+      case 'cross_reference':
+        return {
+          sourceLabel: '3rd-Party Review',
+          weightTier: 'High Weight',
+          weightType: 'Independent Corroboration',
+          isIndependent: true,
+          color: 'var(--verdict-verified-text)',
+          bg: 'var(--verdict-verified-bg)',
+          border: 'var(--verdict-verified-border)',
+          icon: Search,
+          description: 'Independent 3rd-party query. Carries highest credibility weight and satisfies requirement for VERIFIED tier.'
+        };
+      case 'whois':
+        return {
+          sourceLabel: 'Domain Registry',
+          weightTier: 'High Weight',
+          weightType: 'Independent Registrar Data',
+          isIndependent: true,
+          color: '#e0a339',
+          bg: 'rgba(224, 163, 57, 0.12)',
+          border: 'rgba(224, 163, 57, 0.35)',
+          icon: Fingerprint,
+          description: 'Official WHOIS domain registrar record. Authoritative independent age and owner validation.'
+        };
+      case 'wayback':
+        return {
+          sourceLabel: 'Wayback Archive',
+          weightTier: 'Medium Weight',
+          weightType: 'Historical Web Snapshot',
+          isIndependent: true,
+          color: '#a87ffb',
+          bg: 'rgba(168, 127, 251, 0.12)',
+          border: 'rgba(168, 127, 251, 0.35)',
+          icon: Archive,
+          description: 'Public Internet Archive snapshot. Independent historical record showing claim persistence over time.'
+        };
+      case 'site_crawl':
+      default:
+        return {
+          sourceLabel: 'Site Crawl',
+          weightTier: 'Medium Weight',
+          weightType: 'Promoter Self-Attested',
+          isIndependent: false,
+          color: 'var(--text-secondary)',
+          bg: 'var(--bg-elevated)',
+          border: 'var(--border-med)',
+          icon: Globe,
+          description: 'Promoter landing page or terms. Self-attested documentation; capped at LIKELY_TRUE to prevent gaming.'
+        };
+    }
+  };
+
+  const getClaimTierImpact = () => {
+    if (verdict === 'contradicted') {
+      return {
+        badge: 'Disqualifying Contradiction',
+        badgeColor: 'var(--verdict-false-text)',
+        badgeBg: 'var(--verdict-false-bg)',
+        explanation: 'Direct contradiction detected in source facts. Takes immediate precedence and forces overall audit to CONTRADICTED tier.',
+      };
+    }
+    if (verdict === 'confirmed') {
+      if (!verdictItem.is_self_attested) {
+        return {
+          badge: 'Unlocks VERIFIED Tier',
+          badgeColor: 'var(--verdict-verified-text)',
+          badgeBg: 'var(--verdict-verified-bg)',
+          explanation: 'Confirmed by independent 3rd-party source. Meets the strict requirement needed to achieve the VERIFIED confidence tier.',
+        };
+      }
+      return {
+        badge: 'Capped at LIKELY_TRUE',
+        badgeColor: 'var(--verdict-misleading-text)',
+        badgeBg: 'var(--verdict-misleading-bg)',
+        explanation: 'Confirmed exclusively on promoter\'s own website. Anti-gaming policy caps purely self-attested claims at LIKELY_TRUE.',
+      };
+    }
+    if (verdict === 'partial') {
+      return {
+        badge: 'Partial Contradiction / Limitation',
+        badgeColor: 'var(--verdict-misleading-text)',
+        badgeBg: 'var(--verdict-misleading-bg)',
+        explanation: 'Claim confirmed in part, but conditions, fees, or disclaimers limit the promotional promise.',
+      };
+    }
+    return {
+      badge: 'Unaddressed Claim',
+      badgeColor: 'var(--verdict-unverified-text)',
+      badgeBg: 'var(--verdict-unverified-bg)',
+      explanation: 'No verifiable facts found in crawled pages or external registries regarding this promotional claim.',
+    };
+  };
+
   const handleFeedbackSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!auditId) {
@@ -117,6 +213,9 @@ export const VerdictCard: React.FC<VerdictCardProps> = ({
 
   const details = getVerdictDetails();
   const domainName = getDomainName(source_url);
+  const sourceWeight = getSourceWeightDetails();
+  const SourceIcon = sourceWeight.icon;
+  const tierImpact = getClaimTierImpact();
 
   return (
     <div
@@ -142,7 +241,7 @@ export const VerdictCard: React.FC<VerdictCardProps> = ({
 
           {/* Claim Text and Evidence block with left border accent */}
           <div
-            className="border-l-2 pl-3.5 space-y-1.5 flex-1 min-w-0"
+            className="border-l-2 pl-3.5 space-y-2 flex-1 min-w-0"
             style={{ borderColor: details.leftAccentBorder }}
           >
             {/* Main Claim Text */}
@@ -150,24 +249,32 @@ export const VerdictCard: React.FC<VerdictCardProps> = ({
               {claim_text}
             </p>
 
-            {/* Short Evidence Line + Source Link + Source Attribution Badge */}
+            {/* Evidence Trail Line: Source Pill with discrete weight tier + Evidence quote */}
             <div className="flex flex-wrap items-center gap-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
-              {verdictItem.evidence_source && (
+              {verdictItem.evidence_source ? (
                 <span
-                  className="font-mono text-[10px] px-1.5 py-0.5 rounded border uppercase tracking-wider font-semibold"
+                  className="inline-flex items-center gap-1 font-mono text-[10px] px-2 py-0.5 rounded border uppercase tracking-wider font-semibold"
                   style={{
-                    backgroundColor: verdictItem.is_self_attested ? 'var(--bg-elevated)' : 'var(--verdict-verified-bg)',
-                    color: verdictItem.is_self_attested ? 'var(--text-muted)' : 'var(--verdict-verified-text)',
+                    backgroundColor: sourceWeight.bg,
+                    color: sourceWeight.color,
+                    borderColor: sourceWeight.border,
+                  }}
+                >
+                  <SourceIcon className="w-3 h-3 flex-shrink-0" />
+                  <span>{sourceWeight.sourceLabel}</span>
+                  <span className="opacity-60">·</span>
+                  <span className="font-normal opacity-90">{sourceWeight.weightTier}</span>
+                </span>
+              ) : (
+                <span
+                  className="inline-flex items-center gap-1 font-mono text-[10px] px-2 py-0.5 rounded border uppercase tracking-wider font-semibold"
+                  style={{
+                    backgroundColor: 'var(--bg-elevated)',
+                    color: 'var(--text-muted)',
                     borderColor: 'var(--border-subtle)',
                   }}
                 >
-                  {verdictItem.evidence_source === 'cross_reference'
-                    ? '3rd-Party Review'
-                    : verdictItem.evidence_source === 'wayback'
-                    ? 'Wayback History'
-                    : verdictItem.evidence_source === 'whois'
-                    ? 'Domain Registry'
-                    : 'Site Crawl (Self-Attested)'}
+                  No Source Found
                 </span>
               )}
 
@@ -227,7 +334,8 @@ export const VerdictCard: React.FC<VerdictCardProps> = ({
           className="inline-flex items-center gap-1 transition-colors cursor-pointer font-medium hover:opacity-80"
           style={{ color: 'var(--text-muted)' }}
         >
-          <span>Why this verdict?</span>
+          <Scale className="w-3.5 h-3.5" style={{ color: details.leftAccentBorder }} />
+          <span>Why this verdict? (Evidence & Weighting)</span>
           {showReasoning ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
         </button>
 
@@ -242,18 +350,56 @@ export const VerdictCard: React.FC<VerdictCardProps> = ({
         </button>
       </div>
 
-      {/* Expandable Reasoning */}
+      {/* Expandable Reasoning & Evidence Trail Deep Dive */}
       {showReasoning && (
         <div
-          className="mt-2 p-3 rounded-lg border text-xs leading-relaxed animate-fadeIn"
+          className="mt-2.5 p-3.5 rounded-xl border text-xs leading-relaxed animate-fadeIn space-y-3"
           style={{
             backgroundColor: 'var(--bg-elevated)',
             borderColor: 'var(--border-subtle)',
-            color: 'var(--text-secondary)',
           }}
         >
-          <span className="font-semibold" style={{ color: 'var(--text-secondary)' }}>Reasoning: </span>
-          {reasoning}
+          {/* Source Weighting & Confidence Tier Impact Matrix */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+            {/* Box 1: Contributing Source & Weight Tier */}
+            <div className="p-2.5 rounded-lg border bg-black/10 border-border-subtle space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-bold uppercase tracking-wider font-mono text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  Contributing Source
+                </span>
+                <span className="font-mono text-[10px] px-1.5 py-0.2 rounded font-bold" style={{ backgroundColor: sourceWeight.bg, color: sourceWeight.color }}>
+                  {sourceWeight.weightTier}
+                </span>
+              </div>
+              <p className="font-semibold text-xs" style={{ color: 'var(--text-primary)' }}>
+                {sourceWeight.sourceLabel} ({sourceWeight.weightType})
+              </p>
+              <p className="text-[11px] leading-snug" style={{ color: 'var(--text-secondary)' }}>
+                {sourceWeight.description}
+              </p>
+            </div>
+
+            {/* Box 2: Impact on Overall Confidence Tier */}
+            <div className="p-2.5 rounded-lg border bg-black/10 border-border-subtle space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-bold uppercase tracking-wider font-mono text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  Tier Impact
+                </span>
+                <span className="font-mono text-[10px] px-1.5 py-0.2 rounded font-bold" style={{ backgroundColor: tierImpact.badgeBg, color: tierImpact.badgeColor }}>
+                  {tierImpact.badge}
+                </span>
+              </div>
+              <p className="text-[11px] leading-snug pt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                {tierImpact.explanation}
+              </p>
+            </div>
+          </div>
+
+          {/* Reasoning Text */}
+          <div className="pt-1 border-t border-border-subtle">
+            <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>Analysis Reasoning: </span>
+            <span style={{ color: 'var(--text-secondary)' }}>{reasoning}</span>
+          </div>
         </div>
       )}
 
