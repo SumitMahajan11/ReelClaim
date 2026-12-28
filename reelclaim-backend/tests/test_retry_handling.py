@@ -28,22 +28,21 @@ def test_is_transient_error_classification():
     assert is_transient_error(Exception("Prompt blocked by safety filters")) is False
 
 @patch("time.sleep")
-@patch("google.generativeai.GenerativeModel.generate_content")
-def test_phase1_claim_extraction_429_retry_and_graceful_exhaustion(mock_generate, mock_sleep):
+def test_phase1_claim_extraction_429_retry_and_graceful_exhaustion(mock_sleep, mock_gemini):
     """
     Verify Phase 1 claim extraction:
     - Retries 3 times on 429 error
     - Performs exponential backoff (2s, 4s)
     - Returns graceful ExtractionResponse on exhaustion without throwing 500 error
     """
-    mock_generate.side_effect = Exception("429 ResourceExhausted: Rate limit exceeded")
+    mock_gemini.side_effect = Exception("429 ResourceExhausted: Rate limit exceeded")
 
     import pytest
     with pytest.raises(RuntimeError, match="Extraction service unavailable"):
         extract_claims("🔥 FREE AI Course with certificate on boot.dev")
 
     # Assert model was called 3 times
-    assert mock_generate.call_count == 3
+    assert mock_gemini.call_count == 3
 
     # Assert sleep called twice with backoff 2 and 4
     assert mock_sleep.call_count == 2
@@ -51,8 +50,7 @@ def test_phase1_claim_extraction_429_retry_and_graceful_exhaustion(mock_generate
     mock_sleep.assert_any_call(4)
 
 @patch("time.sleep")
-@patch("google.generativeai.GenerativeModel.generate_content")
-def test_phase3_cross_check_429_retry_and_partial_result_on_exhaustion(mock_generate, mock_sleep):
+def test_phase3_cross_check_429_retry_and_partial_result_on_exhaustion(mock_sleep, mock_gemini):
     """
     Verify Phase 3 cross-check engine:
     - Retries 429 error 3 times for failing claim
@@ -72,7 +70,7 @@ def test_phase3_cross_check_429_retry_and_partial_result_on_exhaustion(mock_gene
     rate_limit_exception = Exception("429 Too Many Requests: Quota exceeded")
 
     # Claim 1 -> 1 call (success). Claim 2 -> 3 calls (429 rate limit). Total = 4 calls.
-    mock_generate.side_effect = [
+    mock_gemini.side_effect = [
         successful_response,
         rate_limit_exception,
         rate_limit_exception,
@@ -100,7 +98,7 @@ def test_phase3_cross_check_429_retry_and_partial_result_on_exhaustion(mock_gene
     result = cross_check_claims([claim1, claim2], facts)
 
     # 1 call for claim 1 + 3 calls for claim 2 = 4 total calls
-    assert mock_generate.call_count == 4
+    assert mock_gemini.call_count == 4
 
     # Backoff sleep called for claim 2 (2s and 4s)
     sleep_args = [call.args[0] for call in mock_sleep.call_args_list if call.args[0] in [2, 4]]
@@ -120,10 +118,9 @@ def test_phase3_cross_check_429_retry_and_partial_result_on_exhaustion(mock_gene
     assert result.confidence_tier == "LIKELY_TRUE"
 
 @patch("time.sleep")
-@patch("google.generativeai.GenerativeModel.generate_content")
-def test_non_transient_400_error_no_retry(mock_generate, mock_sleep):
+def test_non_transient_400_error_no_retry(mock_sleep, mock_gemini):
     """Verify non-transient 400 Bad Request error fails fast without retrying or sleeping."""
-    mock_generate.side_effect = Exception("400 Bad Request: Invalid prompt parameters")
+    mock_gemini.side_effect = Exception("400 Bad Request: Invalid prompt parameters")
 
     claim = Claim(category="price", text="Course costs $99", confidence="high", source_type="caption")
     facts = [SiteFact(category="price", text="Course costs $99", source_page="pricing", source_url="https://example.com")]
@@ -131,16 +128,15 @@ def test_non_transient_400_error_no_retry(mock_generate, mock_sleep):
     verdict = verify_single_claim(claim, facts)
 
     # Should attempt exactly 1 time and NOT retry
-    assert mock_generate.call_count == 1
+    assert mock_gemini.call_count == 1
     assert mock_sleep.call_count == 0
     assert verdict.verdict == "not_found"
     assert "400 Bad Request" in verdict.reasoning
 
 @patch("time.sleep")
-@patch("google.generativeai.GenerativeModel.generate_content")
-def test_full_audit_api_endpoint_handles_rate_limit_gracefully(mock_generate, mock_sleep):
+def test_full_audit_api_endpoint_handles_rate_limit_gracefully(mock_sleep, mock_gemini):
     """Verify POST /audit-reel returns HTTP 200 OK usable response when Gemini API is rate-limited."""
-    mock_generate.side_effect = Exception("503 Service Unavailable: High load")
+    mock_gemini.side_effect = Exception("503 Service Unavailable: High load")
 
     response = client.post("/audit-reel", json={
         "caption": "🔥 Check out this awesome free tool at example.com!",
