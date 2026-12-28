@@ -1,6 +1,7 @@
 import sys
 import json
 from pathlib import Path
+from unittest.mock import MagicMock
 
 # Ensure UTF-8 output on Windows
 sys.stdout.reconfigure(encoding="utf-8")
@@ -50,8 +51,28 @@ BOOT_DEV_FACTS = [
     )
 ]
 
-def test_mostly_true_reel():
+def test_mostly_true_reel(mock_gemini):
     print("\n--- [TEST 1] Mostly-True Reel Verification (Self-Attested Site Evidence -> LIKELY_TRUE) ---")
+    mock_gemini.side_effect = [
+        MagicMock(text=json.dumps({
+            "verdict": "confirmed",
+            "evidence_text": "Monthly membership costs ₹999 / month (listed as ₹5599 INR with a ₹4600 PPP Discount).",
+            "source_url": "https://boot.dev/pricing",
+            "reasoning": "Pricing page confirms ₹999/month membership cost."
+        })),
+        MagicMock(text=json.dumps({
+            "verdict": "confirmed",
+            "evidence_text": "Users have 30 calendar days from the date of activation to request a complete refund on their subscription.",
+            "source_url": "https://boot.dev/return-policy",
+            "reasoning": "Refund policy confirms 30-day full refund window."
+        })),
+        MagicMock(text=json.dumps({
+            "verdict": "confirmed",
+            "evidence_text": "You must be 18 years or older to be part of the Boot.dev Affiliate Program.",
+            "source_url": "https://boot.dev/affiliate-terms",
+            "reasoning": "Affiliate terms confirm 18+ age requirement."
+        })),
+    ]
     claims = [
         Claim(category="price", text="Boot.dev offers monthly backend coding membership for ₹999/mo", confidence="high", source_type="caption"),
         Claim(category="refund", text="30-day money-back refund policy included", confidence="high", source_type="caption"),
@@ -96,8 +117,15 @@ def test_independently_verified_reel():
     assert breakdown.confirmed_count == 1
     print("✓ Test 1b Passed (Independent 3rd-party source corroboration yields VERIFIED tier)")
 
-def test_ambiguous_partial_reel():
+def test_ambiguous_partial_reel(mock_gemini):
     print("\n--- [TEST 2] Ambiguous Reel (Exercising 'partial' Verdict) ---")
+    mock_gemini.side_effect = None
+    mock_gemini.return_value = MagicMock(text=json.dumps({
+        "verdict": "partial",
+        "evidence_text": "Users have 30 calendar days from the date of activation to request a complete refund on their subscription.",
+        "source_url": "https://boot.dev/return-policy",
+        "reasoning": "Refund is available, but limited to 30 calendar days rather than at any time."
+    }))
     claims = [
         Claim(category="refund", text="Boot.dev provides a full refund on subscription at any time after joining", confidence="high", source_type="caption")
     ]
@@ -113,8 +141,22 @@ def test_ambiguous_partial_reel():
     assert response.confidence_tier == "LIKELY_TRUE"
     print("✓ Test 2 Passed ('partial' verdict successfully issued)")
 
-def test_planted_false_reel():
+def test_planted_false_reel(mock_gemini):
     print("\n--- [TEST 3] Planted False Reel (Deliberate Contradiction) ---")
+    mock_gemini.side_effect = [
+        MagicMock(text=json.dumps({
+            "verdict": "contradicted",
+            "evidence_text": "Monthly membership costs ₹999 / month (listed as ₹5599 INR with a ₹4600 PPP Discount).",
+            "source_url": "https://boot.dev/pricing",
+            "reasoning": "Boot.dev requires a paid monthly membership rather than being 100% free."
+        })),
+        MagicMock(text=json.dumps({
+            "verdict": "contradicted",
+            "evidence_text": "Users have 30 calendar days from the date of activation to request a complete refund on their subscription.",
+            "source_url": "https://boot.dev/return-policy",
+            "reasoning": "Boot.dev provides a 30-day complete refund window."
+        })),
+    ]
     claims = [
         Claim(category="price", text="100% Free Full-Stack Web Development Bootcamp with no fees ever", confidence="high", source_type="caption"),
         Claim(category="refund", text="No refunds provided under any circumstances", confidence="high", source_type="caption")
@@ -134,8 +176,15 @@ def test_planted_false_reel():
     assert "2 contradicted" in response.summary_label
     print("✓ Test 3 Passed (Contradictions Flagged & Alarming Summary Label Verified)")
 
-def test_not_found_guardrail_and_trust_score_fix():
+def test_not_found_guardrail_and_trust_score_fix(mock_gemini):
     print("\n--- [TEST 4] Not Found Guardrail & INSUFFICIENT_EVIDENCE Tier ---")
+    mock_gemini.side_effect = None
+    mock_gemini.return_value = MagicMock(text=json.dumps({
+        "verdict": "not_found",
+        "evidence_text": None,
+        "source_url": None,
+        "reasoning": "No supporting or contradicting evidence found in crawled site facts."
+    }))
     claims = [
         Claim(category="salary", text="Guaranteed ₹50,000/month salary immediately upon starting", confidence="high", source_type="caption"),
         Claim(category="partnership", text="Official partnership with NASA and Tesla Motors", confidence="high", source_type="caption")

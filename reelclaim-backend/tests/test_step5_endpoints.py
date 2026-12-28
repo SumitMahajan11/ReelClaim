@@ -11,7 +11,7 @@ from app.models import Claim, SiteFact, CheckRequest
 
 client = TestClient(app)
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from app.models import ExtractionResponse
 
 def test_1_extract_claims_endpoint():
@@ -39,8 +39,10 @@ def test_1_extract_claims_endpoint():
             assert "source_type" in claim
             assert claim["category"] in ["price", "certificate", "partnership", "eligibility", "deadline", "salary", "discount", "refund", "other"]
 
-def test_2_crawl_site_mock_verification():
+def test_2_crawl_site_mock_verification(mock_gemini):
     """Verify POST /crawl-site endpoint handling."""
+    mock_gemini.side_effect = None
+    mock_gemini.return_value = MagicMock(text=json.dumps({"facts": []}))
     # Test invalid payload structure
     res_bad = client.post("/crawl-site", json={})
     assert res_bad.status_code == 422
@@ -56,8 +58,15 @@ def test_2_crawl_site_mock_verification():
     assert "crawl_status" in data
     assert data["crawl_status"] in ["success", "blocked", "failed"]
 
-def test_3_check_claims_endpoint():
+def test_3_check_claims_endpoint(mock_gemini):
     """Verify POST /check-claims with valid categories and evidence matching."""
+    mock_gemini.side_effect = None
+    mock_gemini.return_value = MagicMock(text=json.dumps({
+        "verdict": "confirmed",
+        "evidence_text": "Membership pricing is $99/mo.",
+        "source_url": "https://example.com/pricing",
+        "reasoning": "Pricing fact directly confirms the $99/mo claim."
+    }))
     # Invalid category input -> 422
     invalid_payload = {
         "claims": [{"category": "invalid_category", "text": "free", "confidence": "high", "source_type": "caption"}],
@@ -89,8 +98,28 @@ def test_4_audit_reel_invalid_body_422():
     detail = res.json()["detail"]
     assert any("caption" in str(err) for err in detail)
 
-def test_5_audit_reel_zero_facts_unverified():
+def test_5_audit_reel_zero_facts_unverified(mock_gemini):
     """Verify POST /audit-reel with a site producing zero facts returns unverified_no_data."""
+    mock_gemini.side_effect = [
+        MagicMock(text=json.dumps({
+            "promoted_site": "https://example.com",
+            "claims": [
+                {
+                    "category": "discount",
+                    "text": "Get 90% discount today",
+                    "confidence": "high",
+                    "source_type": "caption"
+                }
+            ]
+        })),
+        MagicMock(text=json.dumps({"facts": []})),
+        MagicMock(text=json.dumps({
+            "verdict": "not_found",
+            "evidence_text": None,
+            "source_url": None,
+            "reasoning": "No supporting or contradicting facts were found."
+        })),
+    ]
     # example.com yields zero product facts
     res = client.post("/audit-reel", json={
         "caption": "Get 90% discount on example.com today!",
